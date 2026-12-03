@@ -1,0 +1,16 @@
+[Unit]
+Description=Guarda Termico, D3cold e de VRAM/DDR5 do Assistente Jarvis (RTX 4060 + i5-13420H)
+After=default.target
+
+[Service]
+Type=simple
+Nice=10
+CPUAffinity=8-11
+MemoryMax=64M
+Environment="PATH=/home/luis/.local/bin:/usr/bin"
+ExecStart=/home/luis/.local/bin/jarvis-thermal-guard.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
