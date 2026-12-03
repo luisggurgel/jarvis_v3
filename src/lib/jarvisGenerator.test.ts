@@ -226,7 +226,13 @@ test('generateThermalGuardScript and generateFedoraInstallBundle embed D3cold ch
   assert.ok(bundle.includes('EOF_JARVIS_PY'));
   assert.ok(bundle.includes('EOF_THERMAL_SH'));
   assert.ok(bundle.includes('EOF_SERVICE'));
-  assert.equal(bundle.includes('scikit-learn'), false);
+  assert.ok(bundle.includes('--system-site-packages'));
+  assert.ok(bundle.includes('include-system-site-packages = true'));
+  assert.ok(bundle.includes('python3-pyaudio'));
+  assert.ok(bundle.includes('python3-devel'));
+  assert.ok(bundle.includes('openwakeword.custom_verifier_model'));
+  assert.equal(bundle.includes('tqdm pyaudio nvidia-cublas-cu12'), false);
+  assert.equal(/pip["']?\s+install[^\n]*(?:scipy|scikit-learn)/.test(bundle), false);
 });
 
 test('pipelineReducer executes D3cold wake preload -> buffer -> stop word -> TTL expire -> SIGTERM lifecycle', () => {

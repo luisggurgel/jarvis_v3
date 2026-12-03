@@ -42,6 +42,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 from typing import Optional
 
@@ -51,6 +52,13 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
 os.environ.setdefault("MKL_NUM_THREADS", "2")
 os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 os.environ.setdefault("ORT_TENSORRT_UNAVAILABLE", "1")
+
+# Evita que openwakeword/__init__.py carregue scipy/scikit-learn (usados apenas em treino customizado),
+# poupando ~90 MB de RAM DDR5 e funcionando com --no-deps no Python 3.14.
+if "openwakeword.custom_verifier_model" not in sys.modules:
+    _oww_verifier_stub = types.ModuleType("openwakeword.custom_verifier_model")
+    _oww_verifier_stub.train_custom_verifier = None  # type: ignore[attr-defined]
+    sys.modules["openwakeword.custom_verifier_model"] = _oww_verifier_stub
 
 import numpy as np
 import pyaudio
@@ -790,10 +798,17 @@ def load_wake_word_model(model_name: str) -> WakeWordModel:
                 )
             except TypeError:
                 pass
-        return WakeWordModel(
-            wakeword_models=[model_name],
-            inference_framework="onnx",
-        )
+        try:
+            return WakeWordModel(
+                wakeword_models=[model_name],
+                inference_framework="onnx",
+                ncpu=ONNX_CPU_THREADS,
+            )
+        except TypeError:
+            return WakeWordModel(
+                wakeword_models=[model_name],
+                inference_framework="onnx",
+            )
 
     try:
         return _instantiate()
@@ -809,7 +824,7 @@ def load_wake_word_model(model_name: str) -> WakeWordModel:
 
 
 def preload_cuda_libraries() -> None:
-    """Pre-carrega libcublas/libcudnn do virtualenv para o CTranslate2 encontrar sem LD_LIBRARY_PATH."""
+    """Pre-carrega libcublas/libcudnn do virtualenv (incluindo lib64 no Fedora) sem LD_LIBRARY_PATH."""
     patterns = (
         "nvidia/cublas/lib/libcublasLt.so*",
         "nvidia/cublas/lib/libcublas.so*",
@@ -817,10 +832,14 @@ def preload_cuda_libraries() -> None:
         "nvidia/cudnn/lib/libcudnn*.so*",
     )
     try:
-        roots = site.getsitepackages()
+        site_roots = site.getsitepackages()
     except Exception:
-        roots = []
-    for base in roots:
+        site_roots = []
+    seen_roots: list[str] = []
+    for candidate in [*site_roots, *sys.path]:
+        if candidate and candidate not in seen_roots and os.path.isdir(candidate):
+            seen_roots.append(candidate)
+    for base in seen_roots:
         for pattern in patterns:
             for lib_path in sorted(glob.glob(os.path.join(base, pattern))):
                 try:

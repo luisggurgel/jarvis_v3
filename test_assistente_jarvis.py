@@ -304,6 +304,20 @@ class TestAssistenteJarvisV3(unittest.TestCase):
         self.assertEqual(parser["Service"]["Restart"], "no")
         self.assertIn("flatpak/exports/share", raw)
 
+    def test_openwakeword_stub_and_fedora_cp314_installer(self):
+        sys.modules.pop("openwakeword.custom_verifier_model", None)
+        importlib.reload(assistente_jarvis)
+        self.assertIn("openwakeword.custom_verifier_model", sys.modules)
+        self.assertIsNone(sys.modules["openwakeword.custom_verifier_model"].train_custom_verifier)
+
+        installer_path = Path(__file__).parent / "install_jarvis.sh"
+        installer_raw = installer_path.read_text(encoding="utf-8")
+        self.assertIn("--system-site-packages", installer_raw)
+        self.assertIn("include-system-site-packages = true", installer_raw)
+        self.assertIn("python3-pyaudio", installer_raw)
+        self.assertIn("python3-devel", installer_raw)
+        self.assertIn("openwakeword.custom_verifier_model", installer_raw)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

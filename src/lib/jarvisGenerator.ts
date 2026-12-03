@@ -680,12 +680,19 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 from typing import Optional
 
 os.environ.setdefault("OMP_NUM_THREADS", "${onnxThreads}")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "${onnxThreads}")
 os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+
+# Evita que openwakeword/__init__.py importe scipy/scikit-learn (poupando ~90 MB DDR5 e compativel com --no-deps)
+if "openwakeword.custom_verifier_model" not in sys.modules:
+    _oww_verifier_stub = types.ModuleType("openwakeword.custom_verifier_model")
+    _oww_verifier_stub.train_custom_verifier = None
+    sys.modules["openwakeword.custom_verifier_model"] = _oww_verifier_stub
 
 import numpy as np
 import pyaudio
@@ -1041,17 +1048,28 @@ def execute_agy_command(command_text: str) -> None:
 
 
 def load_wake_word_model(model_name: str) -> WakeWordModel:
+    def _create() -> WakeWordModel:
+        try:
+            return WakeWordModel(wakeword_models=[model_name], inference_framework="onnx", ncpu=ONNX_CPU_THREADS)
+        except TypeError:
+            return WakeWordModel(wakeword_models=[model_name], inference_framework="onnx")
+
     try:
-        return WakeWordModel(wakeword_models=[model_name], inference_framework="onnx")
+        return _create()
     except Exception:
         import openwakeword.utils
         openwakeword.utils.download_models()
-        return WakeWordModel(wakeword_models=[model_name], inference_framework="onnx")
+        return _create()
 
 
 def preload_cuda_libraries() -> None:
-    for base in (site.getsitepackages() if hasattr(site, "getsitepackages") else []):
-        for pat in ("nvidia/cublas/lib/libcublas*.so*", "nvidia/cudnn/lib/libcudnn*.so*"):
+    site_roots = site.getsitepackages() if hasattr(site, "getsitepackages") else []
+    seen: list[str] = []
+    for candidate in [*site_roots, *sys.path]:
+        if candidate and candidate not in seen and os.path.isdir(candidate):
+            seen.append(candidate)
+    for base in seen:
+        for pat in ("nvidia/cublas/lib/libcublas*.so*", "nvidia/cuda_nvrtc/lib/libnvrtc*.so*", "nvidia/cudnn/lib/libcudnn*.so*"):
             for lib_path in sorted(glob.glob(os.path.join(base, pat))):
                 try:
                     ctypes.CDLL(lib_path, mode=ctypes.RTLD_GLOBAL)
@@ -1338,16 +1356,23 @@ VENV_DIR="/home/\${USER_NAME}/.local/share/jarvis-venv"
 SYSTEMD_USER_DIR="/home/\${USER_NAME}/.config/systemd/user"
 
 if ! python3 -c "import pyaudio" >/dev/null 2>&1; then
-  echo "==> Instalando dependencias Fedora (PortAudio + PipeWire ALSA)..."
-  sudo dnf install -y python3-devel portaudio-devel pipewire-alsa gcc
+  echo "==> Instalando pacote binario nativo python3-pyaudio e PipeWire ALSA via DNF..."
+  sudo dnf install -y python3-pyaudio pipewire-alsa || sudo dnf install -y python3-devel portaudio-devel pipewire-alsa gcc
 fi
 
 mkdir -p "\${BIN_DIR}" "/home/\${USER_NAME}/.local/share" "\${SYSTEMD_USER_DIR}"
-python3 -m venv "\${VENV_DIR}"
+python3 -m venv --system-site-packages "\${VENV_DIR}"
+if [[ -f "\${VENV_DIR}/pyvenv.cfg" ]]; then
+  sed -i 's/^include-system-site-packages[[:space:]]*=[[:space:]]*false/include-system-site-packages = true/' "\${VENV_DIR}/pyvenv.cfg"
+fi
 "\${VENV_DIR}/bin/pip" install --upgrade pip
-"\${VENV_DIR}/bin/pip" install --no-cache-dir faster-whisper onnxruntime numpy requests tqdm pyaudio nvidia-cublas-cu12 nvidia-cudnn-cu12
+"\${VENV_DIR}/bin/pip" install --no-cache-dir faster-whisper onnxruntime numpy requests tqdm nvidia-cublas-cu12 nvidia-cudnn-cu12
+if ! "\${VENV_DIR}/bin/python" -c "import pyaudio" >/dev/null 2>&1; then
+  sudo dnf install -y python3-pyaudio python3-devel portaudio-devel pipewire-alsa gcc
+  "\${VENV_DIR}/bin/python" -c "import pyaudio" >/dev/null 2>&1 || "\${VENV_DIR}/bin/pip" install --no-cache-dir pyaudio
+fi
 "\${VENV_DIR}/bin/pip" install --no-cache-dir --no-deps openwakeword==0.6.0
-"\${VENV_DIR}/bin/python" -c "import openwakeword.utils; openwakeword.utils.download_models()"
+"\${VENV_DIR}/bin/python" -c "import sys, types; m = types.ModuleType('openwakeword.custom_verifier_model'); m.train_custom_verifier = None; sys.modules['openwakeword.custom_verifier_model'] = m; import openwakeword.utils; openwakeword.utils.download_models()"
 
 cat <<'EOF_JARVIS_PY' > "${sysConfig.scriptPath.trim() || `/home/${user}/.local/bin/assistente_jarvis.py`}"
 ${pyCode}EOF_JARVIS_PY

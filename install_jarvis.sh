@@ -10,30 +10,41 @@ VENV_DIR="${USER_HOME}/.local/share/jarvis-venv"
 BIN_DIR="${USER_HOME}/.local/bin"
 SYSTEMD_USER_DIR="${USER_HOME}/.config/systemd/user"
 
-echo "==> [1/5] Verificando dependencias nativas Fedora (PortAudio / PipeWire ALSA)..."
+echo "==> [1/5] Verificando dependencias nativas Fedora (PortAudio / PipeWire ALSA / PyAudio)..."
 if ! python3 -c "import pyaudio" >/dev/null 2>&1; then
-  echo "Instalando dependencias leves de captura PipeWire/PortAudio..."
-  sudo dnf install -y python3-devel portaudio-devel pipewire-alsa gcc
+  echo "Instalando pacote binario nativo python3-pyaudio e PipeWire ALSA via DNF..."
+  sudo dnf install -y python3-pyaudio pipewire-alsa || sudo dnf install -y python3-devel portaudio-devel pipewire-alsa gcc
 fi
 
-echo "==> [2/5] Criando virtualenv enxuto (sem scipy/scikit-learn desnecessarios para poupar RAM DDR5)..."
+echo "==> [2/5] Configurando virtualenv enxuto compativel com Python 3.14 (reaproveitando PyAudio nativo)..."
 mkdir -p "${BIN_DIR}" "${USER_HOME}/.local/share" "${SYSTEMD_USER_DIR}"
-python3 -m venv "${VENV_DIR}"
+python3 -m venv --system-site-packages "${VENV_DIR}"
+if [[ -f "${VENV_DIR}/pyvenv.cfg" ]]; then
+  sed -i 's/^include-system-site-packages[[:space:]]*=[[:space:]]*false/include-system-site-packages = true/' "${VENV_DIR}/pyvenv.cfg"
+fi
 "${VENV_DIR}/bin/pip" install --upgrade pip
-# Instala apenas os runtimes estritamente necessarios para CTranslate2 CUDA + ONNX WakeWord
+# Instala apenas wheels binarios necessarios para CTranslate2 CUDA + ONNX WakeWord (sem compilar PyAudio sem Python.h)
 "${VENV_DIR}/bin/pip" install --no-cache-dir \
   faster-whisper \
   onnxruntime \
   numpy \
   requests \
   tqdm \
-  pyaudio \
   nvidia-cublas-cu12 \
   nvidia-cudnn-cu12
+
+if ! "${VENV_DIR}/bin/python" -c "import pyaudio" >/dev/null 2>&1; then
+  echo "==> PyAudio ausente no venv; instalando python3-pyaudio / headers Python.h (python3-devel)..."
+  sudo dnf install -y python3-pyaudio python3-devel portaudio-devel pipewire-alsa gcc
+  if ! "${VENV_DIR}/bin/python" -c "import pyaudio" >/dev/null 2>&1; then
+    "${VENV_DIR}/bin/pip" install --no-cache-dir pyaudio
+  fi
+fi
+
 "${VENV_DIR}/bin/pip" install --no-cache-dir --no-deps openwakeword==0.6.0
 
-echo "==> [3/5] Baixando modelos locais do openWakeWord..."
-"${VENV_DIR}/bin/python" -c "import openwakeword.utils; openwakeword.utils.download_models()"
+echo "==> [3/5] Baixando modelos locais do openWakeWord (sem exigir scipy/scikit-learn)..."
+"${VENV_DIR}/bin/python" -c "import sys, types; m = types.ModuleType('openwakeword.custom_verifier_model'); m.train_custom_verifier = None; sys.modules['openwakeword.custom_verifier_model'] = m; import openwakeword.utils; openwakeword.utils.download_models()"
 
 echo "==> [4/5] Instalando assistente_jarvis.py e jarvis-thermal-guard.sh em ${BIN_DIR}..."
 install -m 755 "${SCRIPT_DIR}/assistente_jarvis.py" "${BIN_DIR}/assistente_jarvis.py"

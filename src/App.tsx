@@ -147,7 +147,7 @@ export default function App() {
 
   function handleDownloadBundle() {
     const bundle = generateFedoraInstallBundle(pythonConfig, systemdConfig, thermalConfig);
-    triggerTextDownload('install_jarvis_v3.sh', bundle);
+    triggerTextDownload('install_jarvis.sh', bundle);
   }
 
   const currentNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0];

@@ -85,7 +85,7 @@ const BOTTLENECK_DIAGNOSTICS = [
     problem:
       'Instalava scipy e scikit-learn desnecessariamente, acumulava objetos em bg_threads sem poda, retinha arenas livres da glibc após descarregar modelos e não possuía teto de RAM no cgroup.',
     solution:
-      'Venv enxuto (--no-cache-dir sem scipy/sklearn), chamada explícita a libc.malloc_trim(0) após unload CUDA, poda automática de threads e limites MemoryHigh=1400M / MemoryMax=1900M para blindar a sessão Wayland nos 16 GB DDR5.',
+      'Venv enxuto compatível com Fedora Python 3.14 (--system-site-packages herdando python3-pyaudio binário sem compilar Python.h + stub de openwakeword sem scipy/sklearn), libc.malloc_trim(0) após unload CUDA e limites MemoryHigh=1400M / MemoryMax=1900M nos 16 GB DDR5.',
     targetTab: 'stage2' as const,
     actionLabel: 'Ajustar Limites DDR5',
   },
